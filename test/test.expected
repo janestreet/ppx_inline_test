@@ -18,5 +18,5 @@ TEST_MODULE at file "failures.ml", line 16, characters 0-48 threw Exit.
 
 File "failures.ml", line 21, characters 0-30: name4 is false.
 
-FAILED 6 / 28 tests, 2 TEST_MODULES
+FAILED 6 / 29 tests, 2 TEST_MODULES
 code: 2

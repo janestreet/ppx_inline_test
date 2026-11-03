@@ -83,8 +83,36 @@ val force_drop : bool
 (** Record an evaluator for an external set of tests *)
 val add_evaluator : f:(unit -> Test_result.t) -> unit @@ nonportable
 
+module Current_test : sig
+  type t =
+    { description : string
+    ; filename : string
+    ; line_number : int
+    ; start_pos : int
+    ; end_pos : int
+    }
+end
+
+(** Structured description of the inline test whose body is currently running, or [Null]
+    when no test is running. *)
+val get_current_test : unit -> Current_test.t Base.or_null
+[@@zero_alloc strict]
+
+(** [add_current_test_change_hook f] registers [f] to be called immediately before the
+    result of [get_current_test] changes, i.e. just before a test body starts running and
+    just after it finishes. Within [f], [get_current_test ()] still returns the outgoing
+    test. *)
+val add_current_test_change_hook : (unit -> unit) -> unit @@ nonportable
+
 (** Exit with a status based on the combined result of all recorded evaluators *)
 val exit : unit -> _ @@ nonportable
 
 (** Like [exit], but just return the exit status that would have been used *)
 val evaluate_exit_status : unit -> int @@ nonportable
+
+module (For_testing @@ nonportable) : sig
+  (** Run a callback in a test context, invoking change hooks on entry and restoration,
+      including when the callback raises. Uses the same transitions as the test runner,
+      without applying test filters or counting failures. *)
+  val with_current_test : Current_test.t -> (unit -> 'a) -> 'a
+end

@@ -1,4 +1,4 @@
-open Base
+open Ppx_helpers.Base_lite
 open Ppxlib
 open Ast_builder.Default
 
@@ -75,7 +75,10 @@ let () =
 let maybe_drop loc code =
   match !maybe_drop_mode with
   | Keep -> [%str let () = [%e code]]
-  | Drop_with_deadcode -> [%str let () = if false then [%e code] else ()]
+  | Drop_with_deadcode ->
+    (* We need to add the warning disable here because otherwise the code is dropped
+       before the compiler can check the [@noalloc] attribute *)
+    [%str let () = if false then [%e code] [@ocaml.warning "-199"] else ()]
   | Drop ->
     Attribute.explicitly_drop#expression code;
     [%str]
@@ -173,10 +176,10 @@ let all_tags =
   ; "not-on-el7"
   ; "not-on-el8"
   ; "disabled"
-  ; "runtime5-only"
-  ; "runtime4-only"
   ; "x86-only"
   ; "arm-only"
+  ; "effects-enabled"
+  ; "effects-disabled"
   ]
 ;;
 
@@ -314,6 +317,7 @@ module E = struct
                  ~f:(fun f attributes name_opt ->
                    f ~name:name_opt ~tags:(list_of_option attributes)))
             ~expr
+            ~constraint_:drop
           ^:: nil)
        ^:: nil)
   ;;
@@ -329,8 +333,8 @@ module E = struct
                   [%str
                     [%e? { pexp_desc = Pexp_constant (Pconst_string (name, _, _)); _ }]]
             ; attr_loc = _
-            } -> First (attr, name)
-          | _ -> Second attr)
+            } -> Left (attr, name)
+          | _ -> Right attr)
       in
       match name_attrs with
       | [] -> Ast_pattern.to_func pat ctx loc mb (k None)
