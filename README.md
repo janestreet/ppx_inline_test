@@ -1,5 +1,4 @@
-ppx_inline_test
-===============
+# ppx_inline_test
 
 
 Syntax extension for writing in-line tests in ocaml code.
@@ -57,9 +56,9 @@ Available tags are:
 
 *   `disabled` for tests that should not run (unless requested with -require-tag)
 
-*   `runtime4-only` for tests that should not run when compiling with runtime5
+*   `effects-enabled` for tests that should only run if OCaml effects are enabled
 
-*   `runtime5-only` for tests that should only run when compiling with runtime5
+*   `effects-disabled` for tests that should only run if OCaml effects are disabled
 
 One can also tag entire test modules similarly:
 

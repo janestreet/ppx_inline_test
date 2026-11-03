@@ -1,7 +1,9 @@
 Partitions diff:
-2a3
+1a2
+> current_test
+2a4
 > file_without_test_module
-4a6,7
+4a7,8
 > random_state
 > unidiomatic_syntax
 

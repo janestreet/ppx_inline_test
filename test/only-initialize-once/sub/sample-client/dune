@@ -3,4 +3,4 @@
  (names inline_tests_sample_client)
  (libraries base ppx_inline_test_lib stdio)
  (preprocess
-  (pps ppx_jane)))
+  (pps ppx_jane -compare-require-explicit-locality)))

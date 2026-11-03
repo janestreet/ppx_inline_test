@@ -565,6 +565,35 @@ let add_hooks ((module C) : config) f () =
   f ()
 ;;
 
+module Current_test = struct
+  type t =
+    { description : string
+    ; filename : string
+    ; line_number : int
+    ; start_pos : int
+    ; end_pos : int
+    }
+end
+
+let current_test : Current_test.t Base.or_null Atomic.t = Atomic.make Base.Null
+let[@zero_alloc strict] get_current_test () = Atomic.get current_test
+let current_test_change_hooks = ref []
+
+let add_current_test_change_hook f =
+  current_test_change_hooks := f :: !current_test_change_hooks
+;;
+
+let set_current_test test =
+  List.iter (fun f -> f ()) !current_test_change_hooks;
+  Atomic.set current_test test
+;;
+
+let with_current_test test f =
+  let old = Atomic.get current_test in
+  set_current_test (Base.This test);
+  Base.Exn.protect ~f ~finally:(fun () -> set_current_test old) [@nontail]
+;;
+
 let hum_backtrace backtrace =
   let open Base in
   backtrace
@@ -593,7 +622,7 @@ let[@inline never] test_inner
       ; what_to_do
       } ->
     let f = add_hooks config f in
-    let descr =
+    let displayed_descr =
       lazy (displayed_descr descr def_filename def_line_number start_pos end_pos)
     in
     let complete_tags = tags @ Module_context.current_tags () in
@@ -603,7 +632,7 @@ let[@inline never] test_inner
           | [] -> true
           | _ :: _ -> position_match def_filename def_line_number only_test_location)
       && (not (Tag_predicate.disabled which_tags ~complete_tags))
-      && name_filter_match ~name_filter (Lazy.force descr)
+      && name_filter_match ~name_filter (Lazy.force displayed_descr)
     in
     if should_run
     then (
@@ -612,17 +641,27 @@ let[@inline never] test_inner
       | `Run_partition partition ->
         if Partition.is_current partition
         then (
-          let descr = Lazy.force descr in
+          let displayed_descr = Lazy.force displayed_descr in
           incr tests_ran;
-          opt_printf (Atomic.get log) "%s\n%s" descr (string_of_module_descr ());
-          opt_printf (Atomic.get verbose_output_channel) "%s%!" descr;
+          opt_printf (Atomic.get log) "%s\n%s" displayed_descr (string_of_module_descr ());
+          opt_printf (Atomic.get verbose_output_channel) "%s%!" displayed_descr;
           let result, time_sec =
             if Atomic.get list_test_names
             then Ok true, 0.0
             else (
+              let test : Current_test.t =
+                { description = Lazy.force descr
+                ; filename = def_filename
+                ; line_number = def_line_number
+                ; start_pos
+                ; end_pos
+                }
+              in
               (* See [time_without_resetting_random_seeds] for why we use [bool_of_f]
                  rather have the caller wrap [f] to adjust its return value. *)
-              let res, time_sec = time_and_reset_random_seeds f in
+              let res, time_sec =
+                with_current_test test (fun () -> time_and_reset_random_seeds f)
+              in
               Result.map bool_of_f res, time_sec)
           in
           (* If Atomic.get list_test_names, this is is a harmless zero. *)
@@ -631,7 +670,10 @@ let[@inline never] test_inner
           | Ok true -> ()
           | Ok false ->
             incr tests_failed;
-            eprintf_or_delay "%s is false.\n%s\n%!" descr (string_of_module_descr ())
+            eprintf_or_delay
+              "%s is false.\n%s\n%!"
+              displayed_descr
+              (string_of_module_descr ())
           | Error (exn, backtrace) ->
             incr tests_failed;
             let backtrace = hum_backtrace backtrace in
@@ -639,7 +681,7 @@ let[@inline never] test_inner
             let sep = if String.contains exn_str '\n' then "\n" else " " in
             eprintf_or_delay
               "%s threw%s%s.\n%s%s\n%!"
-              descr
+              displayed_descr
               sep
               exn_str
               backtrace
@@ -709,7 +751,6 @@ let[@inline never] test_module
       ; what_to_do
       } ->
     let f = add_hooks config f in
-    let descr () = displayed_descr descr def_filename def_line_number start_pos end_pos in
     let partial_tags = tags @ Module_context.current_tags () in
     let should_run =
       Some libname = !dynamic_lib
@@ -729,7 +770,17 @@ let[@inline never] test_module
         if Partition.is_current partition
         then (
           incr test_modules_ran;
-          let descr = descr () in
+          let test : Current_test.t =
+            { description = Lazy.force descr
+            ; filename = def_filename
+            ; line_number = def_line_number
+            ; start_pos
+            ; end_pos
+            }
+          in
+          let descr =
+            displayed_descr descr def_filename def_line_number start_pos end_pos
+          in
           match
             Module_context.with_ ~descr ~tags (fun () ->
               (* We do not reset random states upon entering [module%test].
@@ -742,7 +793,7 @@ let[@inline never] test_module
                  randomly generating the same values in some test. (2) Moving code into
                  and out of [module%test] does not change its random seed.
               *)
-              time_without_resetting_random_seeds f)
+              with_current_test test (fun () -> time_without_resetting_random_seeds f))
           with
           | Ok (), _ -> ()
           | Error (exn, backtrace), _ ->
@@ -889,3 +940,7 @@ let evaluate_exit_status () =
 ;;
 
 let exit () = evaluate_exit_status () |> exit
+
+module For_testing = struct
+  let with_current_test = with_current_test
+end
